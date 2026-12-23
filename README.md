@@ -1,50 +1,63 @@
-# Tello Control with AR Marker
+English | [日本語](README.ja.md)
 
-Tello のカメラで ArUco マーカーを検出し、**距離・向き・横位置** を推定。
-マーカーの正面・一定距離を保つように、ドローンが自動で位置を合わせ続けます。
+# Marker-Following Drone (Tello)
 
-<!-- デモ動画：GitHub の編集画面に mp4 をドラッグ&ドロップすると URL が生成されるので、下の行と置き換えてください -->
+A small Tello drone finds an AR marker (ArUco) with its own camera and flies by itself to stay in front of the marker at a set distance. The distance, sideways offset, and angle to the marker are all computed from the video of a single camera.
+
 <p align="center">
   <a href="https://youtu.be/qgd4qfcZtIM">
-<img width="896" height="483" alt="スクリーンショット 2026-10-03 112806" src="https://github.com/user-attachments/assets/a1daf832-844a-4f0f-aa39-fb02886891d7" />
-
+    <img width="896" alt="Video of the drone following a marker (YouTube)" src="https://github.com/user-attachments/assets/a1daf832-844a-4f0f-aa39-fb02886891d7" />
   </a>
 </p>
-<p>↑↑こちらをクリックして動画を参照してください↑↑</p>
-## 仕組み
+<p align="center">Click the image to play the video</p>
+
+## How it works
+1. **Camera calibration**: the camera's focal length and lens distortion are found beforehand from chessboard images
+2. **Marker pose estimation**: the four corners of the marker are detected in the video. With the calibration and the marker size, they give the distance, sideways offset, and angle
+3. **Movement**: when a value is out of range, a move command is sent to the Tello
 
 ```mermaid
 flowchart TD
-    A[Tello のカメラ映像] --> B[ArUco マーカー検出]
-    B --> C{マーカーあり?}
-    C -- No --> A
-    C -- Yes --> D["姿勢推定<br/>距離 / 横位置 x / 角度 yaw"]
-    D --> E{"距離<br/>60〜110 cm?"}
-    E -- 近い --> E1[back]
-    E -- 遠い --> E2[forward]
-    E -- OK --> F{"角度<br/>-20〜20°?"}
+    A["Tello camera video"] --> B["Detect ArUco marker"]
+    B --> C{"Marker found?"}
+    C -- "No" --> A
+    C -- "Yes" --> D["Estimate pose<br/>distance / offset / angle"]
+    D --> E{"Distance<br/>60 to 110 cm?"}
+    E -- "too close" --> E1["back"]
+    E -- "too far" --> E2["forward"]
+    E -- "OK" --> F{"Angle<br/>−20 to 20°?"}
     E1 & E2 --> F
-    F -- "-20°未満" --> F1[ccw]
-    F -- "20°超" --> F2[cw]
-    F -- OK --> G{"横位置<br/>-25〜15?"}
+    F -- "below −20°" --> F1["rotate left"]
+    F -- "above 20°" --> F2["rotate right"]
+    F -- "OK" --> G{"Offset<br/>−25 to 15 cm?"}
     F1 & F2 --> G
-    G -- マーカーが左 --> G1[left]
-    G -- マーカーが右 --> G2[right]
-    G -- OK --> H[100ms 後に再判定]
+    G -- "marker on the left" --> G1["left"]
+    G -- "marker on the right" --> G2["right"]
+    G -- "OK" --> H["check again after 0.1 s"]
     G1 & G2 --> H
     H --> A
 ```
 
-映像処理・移動制御・UDP 通信を別スレッドに分け、映像の遅延を抑えています。
+The sideways range is not symmetric because it was tuned for the offset of the camera center.
 
-## 使い方
+Video processing, movement decisions, and receiving replies from the Tello run in separate threads.
+
+## Usage
+Connect the PC to the Tello's Wi-Fi, then run from the repository root.
 
 ```bash
-pip install opencv-contrib-python numpy
-# PC を Tello の Wi-Fi に接続してから、リポジトリ直下で実行
+pip install "opencv-contrib-python==4.12.0.88" numpy
 python move/move.py
 ```
 
-| `j` | `k` | `w` / `s` | `h` / `l` | **`b`** | `q` |
-|:---:|:---:|:---:|:---:|:---:|:---:|
-| 離陸 | 着陸 | 前進 / 後退 | 上昇 / 下降 | **自動追従 ON/OFF** | 終了 |
+It does not run on OpenCV 5, which removed the ArUco functions used here.
+
+| Key | Action |
+|---|---|
+| `j` / `k` | take off / land |
+| **`b`** | **turn marker following on / off** |
+| `w` / `s` | forward / back |
+| `h` / `l` | up / down |
+| `q` | land and quit |
+
+The marker is from `DICT_5X5_250`. Set `MARKER_SIZE` (cm) in `move/move.py` to the printed size. To use another camera, calibrate it with the scripts in `camera_calibration/`.
